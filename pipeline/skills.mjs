@@ -165,6 +165,7 @@ export const SKILLS = {
   'Rust': [null, 'language'],
   'SQL': [null, 'language'],
   'Shell': [null, 'language'],
+  'PowerShell': [null, 'language'],
 
   // ── 쓰지 않음 ───────────────────────────────────────
   'SecuAI Model Security Platform': [null, 'skip'],   // 프로젝트 이름
