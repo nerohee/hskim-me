@@ -44,6 +44,7 @@ export const SKILLS = {
   'React': ['frontend', 'tool'],
   'Next.js': ['frontend', 'tool'],
   'Vite': ['frontend', 'tool'],
+  'Tauri': ['frontend', 'tool'],
   'Redux': ['frontend', 'tool'],
   'Zustand': ['frontend', 'tool'],
   'Tailwind CSS': ['frontend', 'tool'],
