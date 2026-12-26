@@ -61,8 +61,14 @@ let failedTotal = 0
 async function runEngine(name) {
   const L = ENGINES[name]
   if (!L) return { name, lines: [`  ? 모르는 엔진: ${name}`], failed: 0 }
+  const launch = () => L.launch({ args: name === 'chromium' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [] })
+  // 느린 기계의 Firefox 는 띄운 지 50초쯤 지나면, 페이지가 다 열렸는데도 Playwright 가 "열렸다" 는 신호를 놓쳐
+  // 시간 초과가 된다 (2026-12-26 재현). 구간마다 브라우저를 새로 띄우고, 열기는 한 번 더 해 본다 — 정말 안 열리면 두 번 다 실패한다
+  const fresh = async () => { await browser.close(); browser = await launch() }
+  const open = (page, to) => page.goto(B + to, { waitUntil: 'domcontentloaded', timeout: 20000 })
+    .catch(() => page.goto(B + to, { waitUntil: 'domcontentloaded', timeout: 30000 }))
   let browser
-  try { browser = await L.launch({ args: name === 'chromium' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [] }) }
+  try { browser = await launch() }
   catch (e) { return { name, lines: [`  ✗ ${name} — 실행 못 함: ${e.message.split('\n')[0]}`], failed: 1 } }
   const fails = []
   const fail = (where, msg) => fails.push(`${where}: ${msg}`)
@@ -70,6 +76,7 @@ async function runEngine(name) {
   let pages = 0
 
   for (const [vp, size] of [['desktop', { width: 1280, height: 860 }], ['mobile', { width: 390, height: 844 }]]) {
+    if (vp === 'mobile') await fresh()
     const ctx = await browser.newContext({ viewport: size, isMobile: vp === 'mobile' && name !== 'firefox', hasTouch: vp === 'mobile' })
     for (const pg of PAGES) {
       if (vp === 'mobile' && !MOBILE.includes(pg.key)) continue
@@ -78,9 +85,7 @@ async function runEngine(name) {
       const errs = []
       page.on('pageerror', e => errs.push(e.message.slice(0, 120)))
       page.on('console', m => { if (m.type() === 'error' && !(pg.status404 && /404/.test(m.text()))) errs.push(m.text().slice(0, 120)) })
-      // 세 엔진을 동시에 돌리면 가끔 열기가 시간 초과된다 (주로 Firefox, 혼자 돌리면 통과). 한 번만 다시 연다
-      await page.goto(B + pg.path, { waitUntil: 'domcontentloaded', timeout: 20000 })
-        .catch(() => page.goto(B + pg.path, { waitUntil: 'domcontentloaded', timeout: 30000 }))
+      await open(page, pg.path)
         .catch(e => errs.push('열기 실패 ' + e.message.split('\n')[0].slice(0, 80)))
       await page.waitForTimeout(pg.key === 'home' ? 4000 : 1500)
       // 도표 · 그래프는 스크립트가 그린다. 세 엔진을 동시에 돌리면 느려지므로 나타날 때까지 기다린다
@@ -123,11 +128,12 @@ async function runEngine(name) {
 
   // ── 키보드 — 문서 페이지 ──
   try {
+    await fresh()
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } })
     ctx.setDefaultTimeout(5000)
     const p = await ctx.newPage()
     const doc = PAGES.find(x => x.key === 'math')?.path ?? '/index-all'
-    await p.goto(B + doc, { waitUntil: 'domcontentloaded', timeout: 30000 }); await p.waitForTimeout(1200)
+    await open(p, doc); await p.waitForTimeout(1200)
     await p.keyboard.press('Tab')
     if (!(await p.evaluate(() => document.activeElement?.classList.contains('skip-link')))) fail('keyboard', '첫 Tab 이 본문 바로가기가 아님')
     await p.evaluate(() => document.querySelector('.skip-link')?.focus()); await p.keyboard.press('Enter'); await p.waitForTimeout(150)
@@ -146,10 +152,11 @@ async function runEngine(name) {
 
   // ── 스탯창 ──
   try {
+    await fresh()
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
     ctx.setDefaultTimeout(5000)
     const p = await ctx.newPage()
-    await p.goto(B + '/about', { waitUntil: 'domcontentloaded', timeout: 30000 }); await p.waitForTimeout(1200)
+    await open(p, '/about'); await p.waitForTimeout(1200)
     // 스탯창은 사이트 테마를 따른다 — 다크는 우주 바탕, 라이트는 밝은 바탕 (2026-10-01)
     const hudBg = () => p.evaluate(() => getComputedStyle(document.querySelector('.hud')).getPropertyValue('--hud-bg').trim())
     await p.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
@@ -183,10 +190,11 @@ async function runEngine(name) {
 
   // ── 전체 목록 찾기 · 접기 ──
   try {
+    await fresh()
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
     ctx.setDefaultTimeout(5000)
     const p = await ctx.newPage()
-    await p.goto(B + '/index-all', { waitUntil: 'domcontentloaded', timeout: 30000 }); await p.waitForTimeout(800)
+    await open(p, '/index-all'); await p.waitForTimeout(800)
     if (await p.evaluate(() => document.querySelectorAll('details.idx-sub[open]').length)) fail('index', '하위 분류가 처음부터 펼쳐져 있음')
     // 크롤러 진입점 (D-09) — 접혀 있어도 모든 문서 링크가 HTML 에 있어야 한다
     if ((await p.evaluate(() => document.querySelectorAll('#index-list a[href]').length)) < 100) fail('index', '목록 링크가 너무 적음 (접힌 묶음 안 링크 누락?)')
